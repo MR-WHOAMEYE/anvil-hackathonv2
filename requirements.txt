@@ -1,0 +1,56 @@
+# NEXUS Autonomous Engineer — Production Dependencies
+# ====================================================
+
+# Web Framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.6
+jinja2==3.1.4
+
+# Temporal Workflows
+temporalio==1.6.0
+
+# AI / LLM
+langgraph==0.2.45
+openai==1.55.0       # NVIDIA NIM via OpenAI-compatible API
+
+# Search
+tavily-python==0.5.0
+
+# GitHub
+PyGithub==2.5.0
+
+# Slack
+slack-sdk==3.33.0
+
+# Browser Automation
+playwright==1.49.0
+
+# Vector Database
+pinecone-client==5.0.1
+
+# Observability
+omium
+structlog==24.4.0
+
+# Databases
+redis==5.0.1
+psycopg2-binary==2.9.10
+sqlalchemy==2.0.36
+alembic==1.14.0
+
+# Auth & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+cryptography==43.0.3
+
+# HTTP
+httpx==0.27.2
+
+# Docker
+docker==7.0.0
+
+# Config
+python-dotenv==1.0.1
+pydantic==2.9.2
+pydantic-settings==2.6.1

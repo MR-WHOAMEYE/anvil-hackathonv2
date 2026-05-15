@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXUS — Dashboard</title>
+    <meta name="description" content="NEXUS Autonomous Engineer Dashboard">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="app">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="logo-icon-sm">
+                    <svg width="32" height="32" viewBox="0 0 48 48" fill="none">
+                        <path d="M24 4L44 14V34L24 44L4 34V14L24 4Z" stroke="url(#gs)" stroke-width="2" fill="none"/>
+                        <path d="M24 12L36 18V30L24 36L12 30V18L24 12Z" fill="url(#gs)" opacity="0.3"/>
+                        <circle cx="24" cy="24" r="4" fill="url(#gs)"/>
+                        <defs><linearGradient id="gs" x1="4" y1="4" x2="44" y2="44"><stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>
+                    </svg>
+                </div>
+                <span class="logo-text">NEXUS</span>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" data-section="overview">
+                    <span class="nav-icon">📊</span> Overview
+                </a>
+                <a href="#" class="nav-item" data-section="repos">
+                    <span class="nav-icon">📁</span> Repositories
+                </a>
+                <a href="#" class="nav-item" data-section="jobs">
+                    <span class="nav-icon">⚡</span> Jobs
+                </a>
+                <a href="#" class="nav-item" data-section="activity">
+                    <span class="nav-icon">📋</span> Activity Log
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-info" id="user-info">
+                    <img id="user-avatar" class="user-avatar" src="" alt="avatar">
+                    <span id="user-name" class="user-name">Loading...</span>
+                </div>
+                <a href="/auth/github/logout" class="logout-btn">Sign Out</a>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Overview Section -->
+            <section id="section-overview" class="section active">
+                <div class="section-header">
+                    <h1>Dashboard</h1>
+                    <div class="header-actions">
+                        <span class="live-indicator" id="live-indicator">
+                            <span class="live-dot"></span> Live
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Metrics Grid -->
+                <div class="metrics-grid">
+                    <div class="metric-card">
+                        <div class="metric-label">Active Repos</div>
+                        <div class="metric-value" id="metric-active-repos">—</div>
+                        <div class="metric-sub" id="metric-total-repos">of 0 total</div>
+                    </div>
+                    <div class="metric-card accent">
+                        <div class="metric-label">Active Jobs</div>
+                        <div class="metric-value" id="metric-active-jobs">—</div>
+                        <div class="metric-sub" id="metric-total-jobs">of 0 total</div>
+                    </div>
+                    <div class="metric-card success">
+                        <div class="metric-label">PRs Opened</div>
+                        <div class="metric-value" id="metric-prs-opened">—</div>
+                        <div class="metric-sub" id="metric-prs-merged">0 merged</div>
+                    </div>
+                    <div class="metric-card warning">
+                        <div class="metric-label">Sandbox Pass Rate</div>
+                        <div class="metric-value" id="metric-pass-rate">—%</div>
+                        <div class="metric-sub">test reliability</div>
+                    </div>
+                </div>
+
+                <!-- Recent PRs -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Recent Pull Requests</h2>
+                    </div>
+                    <div class="card-body">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Repository</th>
+                                    <th>Type</th>
+                                    <th>Status</th>
+                                    <th>Confidence</th>
+                                    <th>PR</th>
+                                    <th>Created</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recent-prs-table">
+                                <tr><td colspan="6" class="empty-state">No PRs yet. Trigger a job to get started.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Repos Section -->
+            <section id="section-repos" class="section">
+                <div class="section-header">
+                    <h1>Repositories</h1>
+                    <button class="btn btn-secondary" onclick="refreshRepos()">Refresh</button>
+                </div>
+                <div class="repos-grid" id="repos-grid">
+                    <div class="empty-state">Loading repositories...</div>
+                </div>
+            </section>
+
+            <!-- Jobs Section -->
+            <section id="section-jobs" class="section">
+                <div class="section-header">
+                    <h1>Jobs</h1>
+                    <div class="header-actions">
+                        <select class="filter-select" id="job-status-filter" onchange="refreshJobs()">
+                            <option value="">All Statuses</option>
+                            <option value="pending">Pending</option>
+                            <option value="investigating">Investigating</option>
+                            <option value="sandboxing">Sandboxing</option>
+                            <option value="pr_opened">PR Opened</option>
+                            <option value="merged">Merged</option>
+                            <option value="failed">Failed</option>
+                            <option value="escalated">Escalated</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="jobs-list" class="jobs-list">
+                    <div class="empty-state">Loading jobs...</div>
+                </div>
+            </section>
+
+            <!-- Activity Section -->
+            <section id="section-activity" class="section">
+                <div class="section-header">
+                    <h1>Activity Log</h1>
+                </div>
+                <div id="activity-log" class="activity-log">
+                    <div class="empty-state">Activity will appear here as jobs run.</div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Configure Repo Modal -->
+    <div class="modal-overlay" id="config-modal" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 id="config-modal-title">Configure Repository</h2>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Status</label>
+                    <label class="toggle">
+                        <input type="checkbox" id="config-active">
+                        <span class="toggle-slider"></span>
+                        <span class="toggle-label">Active</span>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label>Scan Frequency</label>
+                    <select id="config-frequency" class="form-input">
+                        <option value="daily">Daily</option>
+                        <option value="on_push">On Push</option>
+                        <option value="on_issue">On Issue</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Slack Webhook URL</label>
+                    <input type="text" id="config-slack" class="form-input" placeholder="https://hooks.slack.com/...">
+                </div>
+                <div class="form-group">
+                    <label class="toggle danger">
+                        <input type="checkbox" id="config-automerge">
+                        <span class="toggle-slider"></span>
+                        <span class="toggle-label">Auto-Merge (⚠️ Dangerous)</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveConfig()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Trigger Job Modal -->
+    <div class="modal-overlay" id="trigger-modal" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Trigger Job</h2>
+                <button class="modal-close" onclick="closeTriggerModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="trigger-repo-name" class="trigger-repo-name"></p>
+                <div class="form-group">
+                    <label>Job Type</label>
+                    <select id="trigger-job-type" class="form-input">
+                        <option value="bug_fix">🐛 Bug Fix</option>
+                        <option value="security">🔒 Security Scan</option>
+                        <option value="dependency">📦 Dependency Update</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeTriggerModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="executeTrigger()">🚀 Launch</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TOKEN = '{{ token }}';
+        const APP_URL = '{{ app_url }}';
+    </script>
+    <script src="/static/app.js"></script>
+</body>
+</html>
