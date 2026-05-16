@@ -27,6 +27,9 @@ from nexus.workflows.activities import (
     get_repo_config_activity,
     merge_pr_activity,
     store_pattern_activity,
+    clone_repo_activity,
+    analyze_repo_activity,
+    save_clone_report_activity,
 )
 
 logger = get_logger("temporal_worker")
@@ -75,6 +78,9 @@ async def main():
             get_repo_config_activity,
             merge_pr_activity,
             store_pattern_activity,
+            clone_repo_activity,
+            analyze_repo_activity,
+            save_clone_report_activity,
         ],
     )
 

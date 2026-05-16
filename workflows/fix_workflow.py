@@ -24,6 +24,28 @@ class FixWorkflow:
                   context: dict | None = None) -> dict:
         context = context or {}
 
+        # ── Phase 0: Clone & analyze repo ───────────────────────
+        clone_data = await workflow.execute_activity(
+            "clone_repo_activity",
+            args=[job_id, repo_id, repo_name, default_branch, github_token,
+                  context.get("trigger", "manual")],
+            start_to_close_timeout=timedelta(minutes=3),
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
+        analysis_data = await workflow.execute_activity(
+            "analyze_repo_activity",
+            args=[job_id, clone_data],
+            start_to_close_timeout=timedelta(minutes=3),
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
+        analysis_data["clone_path"] = clone_data.get("clone_path")
+        await workflow.execute_activity(
+            "save_clone_report_activity",
+            args=[job_id, analysis_data],
+            start_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(maximum_attempts=2),
+        )
+
         # Phase 1: Update status to investigating
         await workflow.execute_activity(
             "update_job_status_activity",

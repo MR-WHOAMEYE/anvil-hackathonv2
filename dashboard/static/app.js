@@ -38,11 +38,13 @@ document.addEventListener('DOMContentLoaded', () => {
     loadDashboard();
     loadRepos();
     loadJobs();
+    loadCloneReports();
 
     // Auto-refresh every 5 seconds
     refreshInterval = setInterval(() => {
         loadDashboard();
         loadJobs();
+        loadCloneReports();
     }, 5000);
 });
 
@@ -81,6 +83,7 @@ function switchSection(name) {
 
     if (name === 'repos') loadRepos();
     if (name === 'jobs') loadJobs();
+    if (name === 'clone-reports') loadCloneReports();
 }
 
 // ── Dashboard Metrics ──────────────────────────────────────
@@ -186,13 +189,15 @@ async function loadJobs() {
                     </div>
                     <span class="badge badge-${job.status}">${job.status}</span>
                 </div>
+                ${renderClonePhaseBar(job)}
                 <div class="job-meta">
                     <span>Trigger: ${job.trigger}</span>
                     <span>Confidence: ${job.confidence ? Math.round(job.confidence * 100) + '%' : '—'}</span>
                     ${job.pr_url ? `<span><a href="${job.pr_url}" target="_blank" class="pr-link">PR #${job.pr_number}</a></span>` : ''}
                     <span>${formatTime(job.created_at)}</span>
                 </div>
-                ${job.error_message ? `<div style="margin-top:8px;font-size:12px;color:var(--red)">Error: ${job.error_message}</div>` : ''}
+                ${renderJobReport(job)}
+                ${job.error_message ? `<div style="margin-top:8px;font-size:12px;color:var(--coral)">Error: ${job.error_message}</div>` : ''}
                 ${job.hypothesis ? `<div style="margin-top:8px;font-size:12px;color:var(--text-muted)">Hypothesis: ${job.hypothesis.substring(0, 200)}...</div>` : ''}
             </div>
         `).join('');
@@ -297,9 +302,11 @@ async function executeTrigger() {
         });
         closeTriggerModal();
         if (result) {
-            // Switch to jobs view
+            // Switch to jobs view and start polling clone reports
             switchSection('jobs');
             loadJobs();
+            loadCloneReports();
+            startCloneReportPolling();
         }
     } catch (e) {
         alert('Failed to trigger: ' + e.message);
@@ -309,6 +316,81 @@ async function executeTrigger() {
             triggerBtn.disabled = false;
         }
     }
+}
+
+// ── Clone Phase Progress Bar (shown in each job card) ──────
+
+function renderClonePhaseBar(job) {
+    const cr = job.clone_report_status;
+
+    // Phase step definitions
+    const PHASE_CLONE = (() => {
+        if (!cr) return { label: '📥 Clone', cls: 'phase-waiting', sub: 'waiting' };
+        const map = {
+            pending:   { label: '📥 Clone', cls: 'phase-active', sub: 'queued...' },
+            cloning:   { label: '📥 Clone', cls: 'phase-active phase-pulse', sub: 'cloning...' },
+            analyzing: { label: '🔍 Analyze', cls: 'phase-active phase-pulse', sub: 'analyzing...' },
+            done:      { label: '✅ Clone', cls: 'phase-done', sub: 'done' },
+            failed:    { label: '⚠️ Clone', cls: 'phase-error', sub: 'failed' },
+        };
+        return map[cr] || { label: '📥 Clone', cls: 'phase-waiting', sub: cr };
+    })();
+
+    const jobStatus = job.status;
+    const PHASE_WORK = (() => {
+        if (!cr || cr === 'pending' || cr === 'cloning' || cr === 'analyzing') {
+            return { label: '⚡ Investigate', cls: 'phase-waiting', sub: 'waiting' };
+        }
+        const activeStatuses = ['investigating', 'sandboxing'];
+        if (activeStatuses.includes(jobStatus)) {
+            return { label: '⚡ Investigate', cls: 'phase-active phase-pulse', sub: jobStatus + '...' };
+        }
+        if (['pr_opened', 'merged', 'failed', 'escalated'].includes(jobStatus)) {
+            return {
+                label: '⚡ Investigate',
+                cls: jobStatus === 'failed' || jobStatus === 'escalated' ? 'phase-error' : 'phase-done',
+                sub: jobStatus,
+            };
+        }
+        return { label: '⚡ Investigate', cls: 'phase-waiting', sub: 'pending' };
+    })();
+
+    const PHASE_RESULT = (() => {
+        if (['pr_opened', 'merged'].includes(jobStatus)) {
+            return {
+                label: jobStatus === 'merged' ? '🔀 Merged' : '🔗 PR Open',
+                cls: 'phase-done',
+                sub: job.pr_url ? `#${job.pr_number}` : jobStatus,
+            };
+        }
+        if (jobStatus === 'failed') return { label: '❌ Failed', cls: 'phase-error', sub: '' };
+        if (jobStatus === 'escalated') return { label: '🚨 Escalated', cls: 'phase-error', sub: '' };
+        return { label: '🔗 Result', cls: 'phase-waiting', sub: 'pending' };
+    })();
+
+    const viewBtn = (cr === 'done' && job.clone_report_id)
+        ? `<button class="btn btn-xs btn-secondary" style="margin-left:8px;padding:2px 8px;font-size:10px" onclick="viewReport('${job.clone_report_id}','${(job.repo_name||'').replace(/'/g,"\\'")}')">📄 Report</button>`
+        : '';
+
+    return `
+        <div class="clone-phase-bar">
+            <div class="phase-step ${PHASE_CLONE.cls}">
+                <span class="phase-label">${PHASE_CLONE.label}</span>
+                <span class="phase-sub">${PHASE_CLONE.sub}</span>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase-step ${PHASE_WORK.cls}">
+                <span class="phase-label">${PHASE_WORK.label}</span>
+                <span class="phase-sub">${PHASE_WORK.sub}</span>
+            </div>
+            <div class="phase-arrow">›</div>
+            <div class="phase-step ${PHASE_RESULT.cls}">
+                <span class="phase-label">${PHASE_RESULT.label}</span>
+                ${job.pr_url ? `<a href="${job.pr_url}" target="_blank" class="phase-sub pr-link">${PHASE_RESULT.sub}</a>` : `<span class="phase-sub">${PHASE_RESULT.sub}</span>`}
+            </div>
+            ${viewBtn}
+        </div>
+    `;
 }
 
 // ── Helpers ─────────────────────────────────────────────────
@@ -333,3 +415,144 @@ function formatTime(isoStr) {
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
     return d.toLocaleDateString();
 }
+
+function renderJobReport(job) {
+    const sandbox = job.sandbox_result || {};
+    const parts = [];
+
+    if (job.status) parts.push(`Status: ${job.status}`);
+    if (job.fix_branch) parts.push(`Branch: ${job.fix_branch}`);
+    if (typeof sandbox.passed === 'boolean') parts.push(`Sandbox: ${sandbox.passed ? 'passed' : 'failed'}`);
+    if (sandbox.exit_code !== undefined && sandbox.exit_code !== null) parts.push(`Exit: ${sandbox.exit_code}`);
+    if (sandbox.duration_ms) parts.push(`Duration: ${Math.round(Number(sandbox.duration_ms) / 1000)}s`);
+
+    if (parts.length === 0) return '';
+
+    return `
+        <div style="margin-top:8px;font-size:12px;color:var(--text-muted)">
+            Report: ${parts.join(' • ')}
+        </div>
+    `;
+}
+
+
+// ── Clone Reports ──────────────────────────────────────────
+
+let _cloneReportPollTimer = null;
+
+async function loadCloneReports() {
+    try {
+        const reports = await api('/api/clone-reports?limit=50');
+        if (!reports) return;
+
+        const tbody = document.getElementById('clone-reports-tbody');
+        if (!tbody) return;
+
+        if (reports.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No clone reports yet. Trigger any job to generate one.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = reports.map(r => `
+            <tr id="clone-row-${r.id}">
+                <td style="color:var(--text-primary);font-weight:500">${r.repo_name || '—'}</td>
+                <td>${r.job_type ? formatJobType(r.job_type) : '—'}</td>
+                <td><span class="badge badge-${r.trigger === 'webhook' ? 'pr_opened' : 'pending'}">${r.trigger}</span></td>
+                <td><code style="font-size:11px">${r.branch || '—'}</code></td>
+                <td><code style="font-size:11px">${r.commit_sha ? r.commit_sha.substring(0,8) : '—'}</code></td>
+                <td>${formatCloneStatus(r.status)}</td>
+                <td>${formatTime(r.created_at)}</td>
+                <td>
+                    ${r.status === 'done'
+                        ? `<button class="btn btn-sm btn-secondary" onclick="viewReport('${r.id}', '${(r.repo_name||'').replace(/'/g,"\\'")}')">📄 View</button>`
+                        : r.status === 'failed'
+                            ? `<span style="font-size:11px;color:var(--red)">Failed</span>`
+                            : `<span class="clone-spinner"></span>`
+                    }
+                </td>
+            </tr>
+        `).join('');
+
+        // Check if any reports are still in-progress
+        const inProgress = reports.some(r => ['pending','cloning','analyzing'].includes(r.status));
+        if (!inProgress) {
+            stopCloneReportPolling();
+        }
+
+    } catch (e) {
+        console.error('Clone reports load failed:', e);
+    }
+}
+
+function startCloneReportPolling() {
+    if (_cloneReportPollTimer) return; // already polling
+    _cloneReportPollTimer = setInterval(() => {
+        loadCloneReports();
+    }, 5000);
+}
+
+function stopCloneReportPolling() {
+    if (_cloneReportPollTimer) {
+        clearInterval(_cloneReportPollTimer);
+        _cloneReportPollTimer = null;
+    }
+}
+
+async function viewReport(reportId, repoName) {
+    const overlay = document.getElementById('report-modal');
+    const titleEl = document.getElementById('report-modal-title');
+    const loadingEl = document.getElementById('report-loading');
+    const contentEl = document.getElementById('report-content');
+
+    titleEl.textContent = `📦 Clone Analysis — ${repoName}`;
+    contentEl.innerHTML = '';
+    loadingEl.style.display = 'flex';
+    overlay.style.display = 'flex';
+
+    try {
+        const resp = await fetch(`/api/clone-reports/${reportId}/markdown`, {
+            headers: { 'Authorization': `Bearer ${authToken}` },
+        });
+
+        if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            contentEl.innerHTML = `<p style="color:var(--red)">⚠️ ${err.detail || 'Failed to load report'}</p>`;
+            return;
+        }
+
+        const md = await resp.text();
+        if (typeof marked !== 'undefined') {
+            contentEl.innerHTML = marked.parse(md);
+        } else {
+            // Fallback: pre-formatted text
+            contentEl.innerHTML = `<pre style="white-space:pre-wrap;font-size:13px">${md.replace(/</g,'&lt;')}</pre>`;
+        }
+    } catch (e) {
+        contentEl.innerHTML = `<p style="color:var(--red)">Error: ${e.message}</p>`;
+    } finally {
+        loadingEl.style.display = 'none';
+    }
+}
+
+function closeReportModal() {
+    document.getElementById('report-modal').style.display = 'none';
+    document.getElementById('report-content').innerHTML = '';
+}
+
+function formatCloneStatus(status) {
+    const map = {
+        pending:   '<span class="clone-badge clone-badge-pending">⏳ pending</span>',
+        cloning:   '<span class="clone-badge clone-badge-cloning">📥 cloning</span>',
+        analyzing: '<span class="clone-badge clone-badge-analyzing">🔍 analyzing</span>',
+        done:      '<span class="clone-badge clone-badge-done">✅ done</span>',
+        failed:    '<span class="clone-badge clone-badge-failed">❌ failed</span>',
+    };
+    return map[status] || `<span class="clone-badge">${status}</span>`;
+}
+
+// Close report modal on overlay click
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('report-modal')?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeReportModal();
+    });
+});

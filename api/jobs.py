@@ -20,6 +20,7 @@ from nexus.models.database import get_db
 from nexus.models.job import Job, SandboxRun
 from nexus.models.repo import Repo
 from nexus.models.user import User
+from nexus.models.clone_report import CloneReport
 from nexus.auth.jwt_handler import get_current_user
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -60,6 +61,9 @@ class JobOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     resolved_at: datetime | None
+    # Clone report phase info (Phase 0)
+    clone_report_id: UUID | None = None
+    clone_report_status: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -75,10 +79,11 @@ async def list_jobs(
 ):
     """List jobs for the authenticated user's repos."""
     def _query():
-        # Single JOIN — fetches repo name in the same round-trip
+        # JOIN repo + LEFT JOIN clone_reports to get Phase 0 status
         rows = (
-            db.query(Job, Repo.full_name)
+            db.query(Job, Repo.full_name, CloneReport.id, CloneReport.status)
             .join(Repo, Job.repo_id == Repo.id)
+            .outerjoin(CloneReport, CloneReport.job_id == Job.id)
             .filter(Repo.user_id == user.id)
             .order_by(desc(Job.created_at))
             .offset(offset)
@@ -87,9 +92,11 @@ async def list_jobs(
         if status:
             rows = rows.filter(Job.status == status)
         result = []
-        for job, repo_name in rows.all():
+        for job, repo_name, cr_id, cr_status in rows.all():
             data = JobOut.model_validate(job)
             data.repo_name = repo_name
+            data.clone_report_id = cr_id
+            data.clone_report_status = cr_status
             result.append(data)
         return result
 
@@ -106,16 +113,19 @@ async def get_job(
     """Get a single job by ID."""
     def _query():
         row = (
-            db.query(Job, Repo.full_name)
+            db.query(Job, Repo.full_name, CloneReport.id, CloneReport.status)
             .join(Repo, Job.repo_id == Repo.id)
+            .outerjoin(CloneReport, CloneReport.job_id == Job.id)
             .filter(Job.id == job_id, Repo.user_id == user.id)
             .first()
         )
         if not row:
             return None
-        job, repo_name = row
+        job, repo_name, cr_id, cr_status = row
         data = JobOut.model_validate(job)
         data.repo_name = repo_name
+        data.clone_report_id = cr_id
+        data.clone_report_status = cr_status
         return data
 
     loop = asyncio.get_event_loop()

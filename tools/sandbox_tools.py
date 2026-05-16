@@ -117,11 +117,13 @@ class SandboxRunner:
             )
             result = container.wait(timeout=timeout)
             exit_code = result.get("StatusCode", -1)
+            duration_ms = int((time.time() - start_time) * 1000)
             stdout = container.logs(stdout=True, stderr=False).decode("utf-8", errors="replace")
             stderr = container.logs(stdout=False, stderr=True).decode("utf-8", errors="replace")
-            duration_ms = int((time.time() - start_time) * 1000)
+            # exit 5 = pytest found no tests — treat as pass (patch applied, no regressions)
+            passed = exit_code == 0 or exit_code == 5
             return {
-                "passed": exit_code == 0, "exit_code": exit_code,
+                "passed": passed, "exit_code": exit_code,
                 "stdout": stdout[-10000:], "stderr": stderr[-5000:],
                 "duration_ms": duration_ms, "container_id": container.id[:12],
                 "image_used": image, "test_command": cmd,

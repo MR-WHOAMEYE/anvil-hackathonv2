@@ -13,20 +13,29 @@ from nexus.config import get_settings
 from nexus.tools.tavily_tools import TavilyTools
 from nexus.tools.github_tools import GitHubTools
 from nexus.tools.sandbox_tools import SandboxRunner
-from nexus.tracing.omium_client import OmiumSpan
+from nexus.tracing.omium_client import OmiumSpan, log_llm_call
 from nexus.tracing.structured_logger import get_logger
 
 logger = get_logger("security_graph")
 
 
-def _chat(prompt: str, max_tokens: int = 4096) -> str:
+def _chat(prompt: str, max_tokens: int = 4096, span_name: str = "llm_call") -> str:
     s = get_settings()
     client = OpenAI(base_url=s.nvidia_base_url, api_key=s.nvidia_api_key)
     response = client.chat.completions.create(
         model=s.nvidia_llm_model, max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.choices[0].message.content
+    text = response.choices[0].message.content
+    # Log to Omium for Replay tab — captures prompt + response
+    log_llm_call(
+        span_name=span_name,
+        model=s.nvidia_llm_model,
+        prompt=prompt,
+        response=text,
+        token_usage=dict(response.usage) if response.usage else {},
+    )
+    return text
 
 
 class SecurityState(TypedDict, total=False):
@@ -100,7 +109,7 @@ CVE findings:
 Return the patched dependency file with secure versions.
 Format: FILE: <path>\n```\n<content>\n```"""
 
-        fix_text = _chat(prompt)
+        fix_text = _chat(prompt, span_name="security_patch_llm")
         import re
         patch_files = {}
         blocks = re.findall(r"FILE:\s*(.+?)\n```\w*\n(.*?)```", fix_text, re.DOTALL)
@@ -108,6 +117,17 @@ Format: FILE: <path>\n```\n<content>\n```"""
             patch_files[path.strip()] = content.strip()
         if not patch_files and state.get("dependency_file"):
             patch_files[state["dependency_file"]] = fix_text
+
+        # Log before/after diff to Omium for the Replay diff view
+        from nexus.tracing.omium_client import log_diff
+        for fpath, new_content in patch_files.items():
+            log_diff(
+                file_path=fpath,
+                before=state.get("dependency_content", ""),
+                after=new_content,
+                span_name="security_patch",
+            )
+
         branch = f"nexus/security-{state['repo_name'].split('/')[-1]}"
         return {"patch_files": patch_files, "fix_branch": branch}
 

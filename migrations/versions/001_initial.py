@@ -109,9 +109,28 @@ def upgrade() -> None:
         sa.Column("metadata", JSONB, nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
     )
+    # ── clone_reports ────────────────────────────────────────
+    op.create_table(
+        "clone_reports",
+        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column("job_id", UUID(as_uuid=True), sa.ForeignKey("jobs.id"), nullable=False),
+        sa.Column("repo_id", UUID(as_uuid=True), sa.ForeignKey("repos.id"), nullable=False),
+        sa.Column("trigger", sa.String(64), nullable=False, server_default="manual"),
+        sa.Column("commit_sha", sa.String(64), nullable=True),
+        sa.Column("branch", sa.String(256), nullable=True),
+        sa.Column("status", sa.String(64), nullable=False, server_default="pending"),
+        sa.Column("report", JSONB, nullable=True),
+        sa.Column("report_md", sa.Text, nullable=True),
+        sa.Column("error_message", sa.Text, nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_clone_reports_job_id", "clone_reports", ["job_id"])
+    op.create_index("ix_clone_reports_status", "clone_reports", ["status"])
 
 
 def downgrade() -> None:
+    op.drop_table("clone_reports")
     op.drop_table("fix_patterns")
     op.drop_table("sandbox_runs")
     op.drop_table("jobs")

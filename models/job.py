@@ -44,6 +44,7 @@ class Job(Base):
     # Relationships
     repo = relationship("Repo", back_populates="jobs")
     sandbox_runs = relationship("SandboxRun", back_populates="job", cascade="all, delete-orphan")
+    clone_report = relationship("CloneReport", back_populates="job", uselist=False, cascade="all, delete-orphan")
 
     def __repr__(self) -> str:
         return f"<Job {self.job_type} status={self.status}>"

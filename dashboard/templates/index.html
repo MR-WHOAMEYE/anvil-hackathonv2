@@ -34,6 +34,9 @@
                 <a href="#" class="nav-item" data-section="jobs">
                     <span class="nav-icon">⚡</span> Jobs
                 </a>
+                <a href="#" class="nav-item" data-section="clone-reports">
+                    <span class="nav-icon">🔬</span> Clone Reports
+                </a>
                 <a href="#" class="nav-item" data-section="activity">
                     <span class="nav-icon">📋</span> Activity Log
                 </a>
@@ -151,7 +154,56 @@
                     <div class="empty-state">Activity will appear here as jobs run.</div>
                 </div>
             </section>
+
+            <!-- Clone Reports Section -->
+            <section id="section-clone-reports" class="section">
+                <div class="section-header">
+                    <h1>Clone Reports</h1>
+                    <div class="header-actions">
+                        <span class="clone-reports-hint">Auto-generated when any job is triggered</span>
+                        <button class="btn btn-secondary" onclick="loadCloneReports()">Refresh</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-body">
+                        <table class="data-table" id="clone-reports-table-wrapper">
+                            <thead>
+                                <tr>
+                                    <th>Repository</th>
+                                    <th>Job Type</th>
+                                    <th>Trigger</th>
+                                    <th>Branch</th>
+                                    <th>Commit</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th>Report</th>
+                                </tr>
+                            </thead>
+                            <tbody id="clone-reports-tbody">
+                                <tr><td colspan="8" class="empty-state">No clone reports yet. Trigger any job to generate one.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
         </main>
+    </div>
+
+    <!-- Report Viewer Modal -->
+    <div class="modal-overlay" id="report-modal" style="display:none;">
+        <div class="modal modal-wide">
+            <div class="modal-header">
+                <h2 id="report-modal-title">📦 Clone Analysis Report</h2>
+                <button class="modal-close" onclick="closeReportModal()">&times;</button>
+            </div>
+            <div class="modal-body modal-body-report">
+                <div id="report-loading" class="report-loading" style="display:none;">
+                    <div class="spinner"></div>
+                    <span>Loading report...</span>
+                </div>
+                <div id="report-content" class="report-content markdown-body"></div>
+            </div>
+        </div>
     </div>
 
     <!-- Configure Repo Modal -->
@@ -226,6 +278,7 @@
         const TOKEN = '{{ token }}';
         const APP_URL = '{{ app_url }}';
     </script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="/static/app.js"></script>
 </body>
 </html>
