@@ -37,7 +37,7 @@ class BugFixAgent(BaseAgent):
                 "similar_patterns": similar,
             }
 
-            result = self.graph.invoke(initial_state)
+            result = await self.graph.ainvoke(initial_state)
 
             # Store result in Pinecone memory
             if result.get("status") == "pr_opened":

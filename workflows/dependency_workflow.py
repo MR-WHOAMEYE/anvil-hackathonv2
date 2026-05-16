@@ -24,7 +24,8 @@ class DependencyWorkflow:
         await workflow.execute_activity(
             "update_job_status_activity",
             args=[job_id, "investigating", {}],
-            start_to_close_timeout=timedelta(seconds=10),
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=2),
         )
 
         try:
@@ -38,7 +39,8 @@ class DependencyWorkflow:
             await workflow.execute_activity(
                 "update_job_status_activity",
                 args=[job_id, "failed", {"error_message": str(e)}],
-                start_to_close_timeout=timedelta(seconds=10),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
             )
             return {"status": "failed", "error": str(e)}
 
@@ -54,20 +56,23 @@ class DependencyWorkflow:
                 "fix_branch": result.get("fix_branch"),
                 "sandbox_result": sandbox,
             }],
-            start_to_close_timeout=timedelta(seconds=10),
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=2),
         )
 
         if pr_data.get("url"):
             repo_config = await workflow.execute_activity(
                 "get_repo_config_activity",
                 args=[repo_id],
-                start_to_close_timeout=timedelta(seconds=10),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
             )
             await workflow.execute_activity(
                 "notify_activity",
                 args=[job_id, repo_name, repo_config.get("slack_webhook_url"),
                       pr_data, "dependency", 0.9, sandbox.get("passed", False)],
-                start_to_close_timeout=timedelta(minutes=1),
+                start_to_close_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=2),
             )
 
         return {"status": status, "pr_url": pr_data.get("url")}

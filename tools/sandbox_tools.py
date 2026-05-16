@@ -5,6 +5,7 @@ Runs actual tests in actual Docker containers with resource limits.
 """
 
 from __future__ import annotations
+import os
 import time
 import docker
 from docker.errors import ContainerError
@@ -29,11 +30,69 @@ DOCKER_IMAGES = {
 
 class SandboxRunner:
     def __init__(self):
-        self.docker_client = docker.from_env()
+        self.docker_client = None
+        self._init_error: str | None = None
+
+        # Try explicit endpoints first to avoid unsupported schemes like http+docker://
+        candidates: list[str] = []
+        env_host = (os.getenv("DOCKER_HOST") or "").strip()
+        if env_host:
+            candidates.append(env_host)
+            if env_host.startswith("http+docker://"):
+                # Some environments expose http+docker, but docker SDK expects tcp/unix/npipe.
+                candidates.append(env_host.replace("http+docker://", "tcp://", 1))
+
+        if os.name == "nt":
+            # Windows: Try Docker Desktop named pipes (both engine variants)
+            candidates.extend([
+                "npipe:////./pipe/dockerDesktopLinuxEngine",  # Docker Desktop WSL2 backend
+                "npipe:////./pipe/docker_engine",              # Legacy Windows Docker
+                "tcp://localhost:2375",
+            ])
+        else:
+            candidates.append("unix:///var/run/docker.sock")
+
+        errors: list[str] = []
+        for base_url in candidates:
+            try:
+                client = docker.DockerClient(base_url=base_url, version="auto")
+                client.ping()
+                self.docker_client = client
+                logger.info("docker_client_connected", base_url=base_url)
+                break
+            except Exception as e:
+                errors.append(f"{base_url}: {e}")
+
+        if self.docker_client is None:
+            # Skip from_env() on Windows as it may pick up http+docker:// scheme
+            if os.name != "nt":
+                try:
+                    client = docker.from_env()
+                    client.ping()
+                    self.docker_client = client
+                    logger.info("docker_client_connected", base_url="from_env")
+                except Exception as e:
+                    errors.append(f"from_env: {e}")
+            
+            if self.docker_client is None:
+                self._init_error = " | ".join(errors)[-1500:]
+                logger.error("docker_client_init_failed", error=self._init_error)
 
     def run_tests(self, repo_url: str, branch: str, language: str,
                   github_token: str | None = None, test_command: str | None = None,
                   timeout: int = 600) -> dict:
+        if not self.docker_client:
+            return {
+                "passed": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": self._init_error or "Docker client not initialized",
+                "duration_ms": 0,
+                "container_id": "",
+                "image_used": "",
+                "test_command": test_command or "",
+            }
+
         language = language.lower()
         image = DOCKER_IMAGES.get(language, "python:3.11-slim")
         cmd = test_command or TEST_COMMANDS.get(language, "echo 'No test command'")
@@ -42,6 +101,7 @@ class SandboxRunner:
             clone_url = repo_url.replace("https://", f"https://{github_token}@")
 
         full_command = (
+            f"apt-get update -yqq && apt-get install -yqq git 2>/dev/null || true; "
             f"git clone --depth 1 --branch {branch} {clone_url} /workspace/repo 2>&1 && "
             f"cd /workspace/repo && {cmd}"
         )

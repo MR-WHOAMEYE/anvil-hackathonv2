@@ -10,6 +10,20 @@ from datetime import datetime, timezone
 from temporalio import activity
 from nexus.tracing.structured_logger import get_logger
 
+# ── Compatibility patch ─────────────────────────────────────
+# langchain-core 0.3.x internally reads `langchain.debug` via get_debug().
+# langchain 1.x removed this attribute. Patch it back so the callback
+# manager doesn't crash when omium wraps LangGraph stream/invoke calls.
+import importlib
+try:
+    import langchain as _lc
+    if not hasattr(_lc, "debug"):
+        _lc.debug = False
+    if not hasattr(_lc, "verbose"):
+        _lc.verbose = False
+except ImportError:
+    pass
+
 logger = get_logger("activities")
 
 
@@ -23,26 +37,33 @@ async def investigate_activity(job_id: str, repo_name: str, default_branch: str,
 
     logger.info("investigate_start", job_id=job_id, repo=repo_name, job_type=job_type)
 
-    ctx = {
-        "github_token": github_token,
-        "default_branch": default_branch,
-        "language": context.get("language", "python"),
-        "issue_title": context.get("issue_title", f"Automated {job_type}"),
-        "issue_body": context.get("issue_body", ""),
-    }
+    try:
+        ctx = {
+            "github_token": github_token,
+            "default_branch": default_branch,
+            "language": context.get("language", "python"),
+            "issue_title": context.get("issue_title", f"Automated {job_type}"),
+            "issue_body": context.get("issue_body", ""),
+        }
 
-    agents = {
-        "bug_fix": BugFixAgent,
-        "security": SecurityAgent,
-        "dependency": DependencyAgent,
-    }
+        agents = {
+            "bug_fix": BugFixAgent,
+            "security": SecurityAgent,
+            "dependency": DependencyAgent,
+        }
 
-    agent_cls = agents.get(job_type, BugFixAgent)
-    agent = agent_cls(job_id=job_id, repo_name=repo_name)
-    result = await agent.run(ctx)
+        agent_cls = agents.get(job_type, BugFixAgent)
+        agent = agent_cls(job_id=job_id, repo_name=repo_name)
+        result = await agent.run(ctx)
 
-    logger.info("investigate_complete", job_id=job_id, status=result.get("status"))
-    return result
+        logger.info("investigate_complete", job_id=job_id, status=result.get("status"))
+        return result
+    except KeyError as e:
+        logger.error("investigate_missing_context", job_id=job_id, missing_key=str(e))
+        return {"status": "failed", "error": f"Missing context key: {e}"}
+    except Exception as e:
+        logger.error("investigate_activity_failed", job_id=job_id, error=str(e), error_type=type(e).__name__)
+        return {"status": "failed", "error": str(e)}
 
 
 @activity.defn
@@ -90,17 +111,23 @@ async def notify_activity(job_id: str, repo_name: str, webhook_url: str | None,
     """Send real Slack notification."""
     from nexus.tools.slack_tools import SlackTools
 
-    slack = SlackTools()
-    slack.post_pr_notification(
-        webhook_url=webhook_url,
-        repo_name=repo_name,
-        job_type=job_type,
-        pr_url=pr_data.get("url", ""),
-        pr_number=pr_data.get("number", 0),
-        confidence=confidence,
-        sandbox_passed=sandbox_passed,
-        branch_name=pr_data.get("branch", "nexus/fix"),
-    )
+    try:
+        slack = SlackTools()
+        slack.post_pr_notification(
+            webhook_url=webhook_url,
+            repo_name=repo_name,
+            job_type=job_type,
+            pr_url=pr_data.get("url", ""),
+            pr_number=pr_data.get("number", 0),
+            confidence=confidence,
+            sandbox_passed=sandbox_passed,
+            branch_name=pr_data.get("branch", "nexus/fix"),
+        )
+        logger.info("slack_notification_sent", job_id=job_id)
+    except Exception as e:
+        logger.warning("slack_notification_failed", job_id=job_id, error=str(e))
+        # Don't fail the workflow — notification is non-critical
+        pass
 
 
 @activity.defn
@@ -129,8 +156,14 @@ async def merge_pr_activity(repo_name: str, pr_number: int, github_token: str) -
     """Merge a real PR on GitHub (only if auto_merge is enabled)."""
     from nexus.tools.github_tools import GitHubTools
 
-    gh = GitHubTools(github_token)
-    return gh.merge_pr(repo_name, pr_number)
+    try:
+        gh = GitHubTools(github_token)
+        result = gh.merge_pr(repo_name, pr_number)
+        logger.info("pr_merged", repo=repo_name, pr_number=pr_number, success=result)
+        return result
+    except Exception as e:
+        logger.error("merge_pr_failed", repo=repo_name, pr_number=pr_number, error=str(e))
+        raise
 
 
 @activity.defn
@@ -140,9 +173,15 @@ async def store_pattern_activity(job_id: str, repo_name: str, issue_type: str,
     """Store fix pattern in Pinecone memory."""
     from nexus.memory.pattern_index import PatternIndex
 
-    idx = PatternIndex()
-    if sandbox_passed:
-        idx.store_fix(job_id, repo_name, issue_type, language,
-                      fix_description, confidence, sandbox_passed)
-    else:
-        idx.store_failure(job_id, repo_name, issue_type, language, fix_description)
+    try:
+        idx = PatternIndex()
+        if sandbox_passed:
+            idx.store_fix(job_id, repo_name, issue_type, language,
+                          fix_description, confidence, sandbox_passed)
+        else:
+            idx.store_failure(job_id, repo_name, issue_type, language, fix_description)
+        logger.info("pattern_stored", job_id=job_id, issue_type=issue_type)
+    except Exception as e:
+        logger.error("store_pattern_failed", job_id=job_id, error=str(e), error_type=type(e).__name__)
+        # Don't fail the workflow — pattern storage is non-critical
+        pass

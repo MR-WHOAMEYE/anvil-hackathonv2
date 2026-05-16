@@ -28,7 +28,8 @@ class FixWorkflow:
         await workflow.execute_activity(
             "update_job_status_activity",
             args=[job_id, "investigating", {}],
-            start_to_close_timeout=timedelta(seconds=10),
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=2),
         )
 
         # Phase 2: Run the agent
@@ -62,7 +63,8 @@ class FixWorkflow:
                 "sandbox_result": sandbox,
                 "hypothesis": result.get("diagnosis", "")[:1000],
             }],
-            start_to_close_timeout=timedelta(seconds=10),
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=2),
         )
 
         # Phase 4: Notify via Slack
@@ -70,7 +72,8 @@ class FixWorkflow:
             repo_config = await workflow.execute_activity(
                 "get_repo_config_activity",
                 args=[repo_id],
-                start_to_close_timeout=timedelta(seconds=10),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=RetryPolicy(maximum_attempts=2),
             )
 
             await workflow.execute_activity(
@@ -78,7 +81,8 @@ class FixWorkflow:
                 args=[job_id, repo_name, repo_config.get("slack_webhook_url"),
                       pr_data, "bug_fix", result.get("confidence", 0),
                       sandbox.get("passed", False)],
-                start_to_close_timeout=timedelta(minutes=1),
+                start_to_close_timeout=timedelta(minutes=2),
+                retry_policy=RetryPolicy(maximum_attempts=2),
             )
 
             # Phase 5: Auto-merge if enabled
@@ -86,12 +90,14 @@ class FixWorkflow:
                 await workflow.execute_activity(
                     "merge_pr_activity",
                     args=[repo_name, pr_data["number"], github_token],
-                    start_to_close_timeout=timedelta(minutes=2),
+                    start_to_close_timeout=timedelta(minutes=5),
+                    retry_policy=RetryPolicy(maximum_attempts=2),
                 )
                 await workflow.execute_activity(
                     "update_job_status_activity",
                     args=[job_id, "merged", {}],
-                    start_to_close_timeout=timedelta(seconds=10),
+                    start_to_close_timeout=timedelta(seconds=30),
+                    retry_policy=RetryPolicy(maximum_attempts=2),
                 )
 
         # Phase 6: Store pattern in Pinecone
@@ -100,7 +106,8 @@ class FixWorkflow:
             args=[job_id, repo_name, "bug_fix", context.get("language", "python"),
                   result.get("diagnosis", "")[:500],
                   result.get("confidence", 0), sandbox.get("passed", False)],
-            start_to_close_timeout=timedelta(minutes=1),
+            start_to_close_timeout=timedelta(minutes=3),
+            retry_policy=RetryPolicy(maximum_attempts=3),
         )
 
         return {"status": status, "pr_url": pr_data.get("url")}

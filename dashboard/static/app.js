@@ -236,6 +236,14 @@ function closeModal() {
 
 async function saveConfig() {
     if (!currentRepoId) return;
+
+    const saveBtn = document.querySelector('#config-modal .btn-primary');
+    const originalText = saveBtn ? saveBtn.innerHTML : '';
+    if (saveBtn) {
+        saveBtn.innerHTML = 'Saving...';
+        saveBtn.disabled = true;
+    }
+
     try {
         await api(`/api/repos/${currentRepoId}/configure`, {
             method: 'POST',
@@ -251,6 +259,11 @@ async function saveConfig() {
         loadDashboard();
     } catch (e) {
         alert('Failed to save: ' + e.message);
+    } finally {
+        if (saveBtn) {
+            saveBtn.innerHTML = originalText;
+            saveBtn.disabled = false;
+        }
     }
 }
 
@@ -268,6 +281,15 @@ function closeTriggerModal() {
 
 async function executeTrigger() {
     if (!currentRepoId) return;
+    
+    // Prevent duplicated jobs
+    const triggerBtn = document.querySelector('#trigger-modal .btn-primary');
+    const originalText = triggerBtn.innerHTML;
+    if (triggerBtn) {
+        triggerBtn.innerHTML = '🚀 Launching...';
+        triggerBtn.disabled = true;
+    }
+
     const jobType = document.getElementById('trigger-job-type').value;
     try {
         const result = await api(`/api/repos/${currentRepoId}/trigger?job_type=${jobType}`, {
@@ -281,6 +303,11 @@ async function executeTrigger() {
         }
     } catch (e) {
         alert('Failed to trigger: ' + e.message);
+    } finally {
+        if (triggerBtn) {
+            triggerBtn.innerHTML = originalText;
+            triggerBtn.disabled = false;
+        }
     }
 }
 

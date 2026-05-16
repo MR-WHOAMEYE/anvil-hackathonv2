@@ -8,6 +8,7 @@ on actual GitHub repos. Zero mocks.
 from __future__ import annotations
 
 import base64
+import time
 from typing import Optional
 
 from github import Github, GithubException
@@ -57,15 +58,18 @@ class GitHubTools:
         return base64.b64decode(content.content).decode("utf-8")
 
     def list_files(self, full_name: str, path: str = "", ref: str | None = None) -> list[dict]:
-        """List files in a directory of a real repo."""
+        """List all files in the repo recursively using Git Trees."""
         repo = self.get_repo(full_name)
-        kwargs = {"ref": ref} if ref else {}
-        contents = repo.get_contents(path, **kwargs)
-        if not isinstance(contents, list):
-            contents = [contents]
+        if not ref:
+            ref = repo.default_branch
+        
+        commit = repo.get_branch(ref).commit
+        tree = repo.get_git_tree(commit.sha, recursive=True)
+        
         return [
-            {"path": c.path, "type": c.type, "size": c.size, "sha": c.sha}
-            for c in contents
+            {"path": element.path, "type": "file", "size": element.size, "sha": element.sha}
+            for element in tree.tree
+            if element.type == "blob"
         ]
 
     # ── Branch operations ───────────────────────────────────
@@ -100,25 +104,83 @@ class GitHubTools:
     ) -> str:
         """Create or update a REAL file on a REAL branch. Returns commit SHA."""
         repo = self.get_repo(full_name)
-        try:
-            existing = repo.get_contents(path, ref=branch)
-            result = repo.update_file(
-                path=path,
-                message=message,
-                content=content,
-                sha=existing.sha,
-                branch=branch,
-            )
-        except GithubException:
-            result = repo.create_file(
-                path=path,
-                message=message,
-                content=content,
-                branch=branch,
-            )
-        sha = result["commit"].sha
-        logger.info("file_committed", repo=full_name, path=path, branch=branch, sha=sha)
-        return sha
+        last_error: str | None = None
+
+        for attempt in range(1, 4):
+            try:
+                existing = repo.get_contents(path, ref=branch)
+                result = repo.update_file(
+                    path=path,
+                    message=message,
+                    content=content,
+                    sha=existing.sha,
+                    branch=branch,
+                )
+                sha = result["commit"].sha
+                logger.info(
+                    "file_committed",
+                    repo=full_name,
+                    path=path,
+                    branch=branch,
+                    sha=sha,
+                    mode="update",
+                    attempt=attempt,
+                )
+                return sha
+            except GithubException as e:
+                status = getattr(e, "status", None)
+                last_error = str(e)
+
+                # File missing on branch: attempt create.
+                if status == 404:
+                    try:
+                        result = repo.create_file(
+                            path=path,
+                            message=message,
+                            content=content,
+                            branch=branch,
+                        )
+                        sha = result["commit"].sha
+                        logger.info(
+                            "file_committed",
+                            repo=full_name,
+                            path=path,
+                            branch=branch,
+                            sha=sha,
+                            mode="create",
+                            attempt=attempt,
+                        )
+                        return sha
+                    except GithubException as create_error:
+                        create_status = getattr(create_error, "status", None)
+                        last_error = str(create_error)
+                        if create_status == 409 and attempt < 3:
+                            logger.warning(
+                                "file_commit_conflict_retry",
+                                repo=full_name,
+                                path=path,
+                                branch=branch,
+                                attempt=attempt,
+                            )
+                            time.sleep(0.4 * attempt)
+                            continue
+                        raise
+
+                # SHA mismatch / race condition: retry with fresh SHA.
+                if status == 409 and attempt < 3:
+                    logger.warning(
+                        "file_commit_conflict_retry",
+                        repo=full_name,
+                        path=path,
+                        branch=branch,
+                        attempt=attempt,
+                    )
+                    time.sleep(0.4 * attempt)
+                    continue
+
+                raise
+
+        raise RuntimeError(f"Failed to commit {path} on {full_name}@{branch}: {last_error}")
 
     def commit_multiple_files(
         self,
@@ -144,6 +206,12 @@ class GitHubTools:
         for pr in pulls:
             return pr
         return None
+
+    def has_commits_between(self, full_name: str, base_branch: str, head_branch: str) -> bool:
+        """Return True when head branch is ahead of base branch by at least one commit."""
+        repo = self.get_repo(full_name)
+        comparison = repo.compare(base_branch, head_branch)
+        return comparison.total_commits > 0
 
     def open_pr(
         self,

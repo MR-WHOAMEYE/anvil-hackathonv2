@@ -15,14 +15,14 @@ settings = get_settings()
 
 engine = create_engine(
     settings.database_url,
-    # Neon free tier allows ~10 simultaneous connections
-    pool_size=5,
-    max_overflow=5,
-    pool_timeout=10,          # fail fast rather than hang
+    # Increased pool size for concurrent job processing
+    pool_size=10,
+    max_overflow=10,
+    pool_timeout=30,          # increased timeout to prevent exhaustion errors
     pool_recycle=300,         # recycle connections every 5 min
-    pool_pre_ping=False,      # skip ping overhead; use pool_recycle instead
+    pool_pre_ping=True,       # ping connections to detect stale ones
     connect_args={
-        "connect_timeout": 5,          # psycopg2 TCP timeout
+        "connect_timeout": 10,         # increased TCP timeout
     },
     echo=False,
 )

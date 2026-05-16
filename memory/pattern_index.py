@@ -26,13 +26,22 @@ class PatternIndex:
 
     def _embed(self, text: str) -> list[float]:
         """Generate a real embedding via NVIDIA NV-Embed API."""
-        response = self.client.embeddings.create(
-            input=[text],
-            model=self.embed_model,
-            encoding_format="float",
-            extra_body={"input_type": "query", "truncate": "NONE"},
-        )
-        return response.data[0].embedding
+        try:
+            response = self.client.embeddings.create(
+                input=[text],
+                model=self.embed_model,
+                encoding_format="float",
+                extra_body={"input_type": "query", "truncate": "NONE"},
+            )
+            if not response.data or len(response.data) == 0:
+                logger.error("embedding_empty_response", text=text[:100])
+                # Return zero vector as fallback (4096 dims to match NVIDIA nv-embed-v1)
+                return [0.0] * 4096
+            return response.data[0].embedding
+        except Exception as e:
+            logger.error("embedding_generation_failed", error=str(e), text=text[:100])
+            # Return zero vector as fallback to prevent activity failure (4096 dims to match NVIDIA nv-embed-v1)
+            return [0.0] * 4096
 
     def store_fix(self, job_id: str, repo_name: str, issue_type: str,
                   language: str, fix_description: str, confidence: float,

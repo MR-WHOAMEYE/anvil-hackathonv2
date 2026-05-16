@@ -127,6 +127,27 @@ async def trigger_job(
     if not repo.is_active:
         raise HTTPException(status_code=400, detail="Repo is not active — configure it first")
 
+    active_statuses = ("pending", "investigating", "sandboxing")
+    existing_active_job = (
+        db.query(Job)
+        .filter(
+            Job.repo_id == repo.id,
+            Job.job_type == job_type,
+            Job.status.in_(active_statuses),
+        )
+        .order_by(Job.created_at.desc())
+        .first()
+    )
+    if existing_active_job:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "A similar job is already in progress",
+                "existing_job_id": str(existing_active_job.id),
+                "existing_status": existing_active_job.status,
+            },
+        )
+
     # Create job record
     job = Job(
         repo_id=repo.id,

@@ -24,7 +24,7 @@ class SecurityAgent(BaseAgent):
                 "github_token": context["github_token"],
                 "language": context.get("language", "python"),
             }
-            result = self.graph.invoke(initial_state)
+            result = await self.graph.ainvoke(initial_state)
 
             if result.get("status") == "pr_opened":
                 self.store_result(
